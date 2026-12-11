@@ -1,0 +1,672 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Workout interval timer</title>
+<meta name="claude:search" content="A phone-sized interval timer for workouts. You build named routines made of sets, each with its own work seconds and rest seconds, then run them with a big countdown and beeps at every change. Routines are saved on the device and can be edited, copied or deleted. Similar to a HIIT or Tabata timer.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Intervals">
+<meta name="theme-color" content="#F2F4F8">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@600;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  /* Layout: one narrow column with three screens (routines, edit, run). The run screen fills the phone and changes colour with each phase. */
+  --bg:#F2F4F8; --surface:#FFFFFF; --field:#F2F4F8; --ink:#12192B; --muted:#586277; --line:#D8DEE9;
+  --accent:#D63A1F; --danger:#B42318;
+  --work:#D63A1F; --rest:#0B7F8C; --ready:#A8620A; --done:#2B7A4B;
+  --display:'Barlow Condensed','Arial Narrow',system-ui,sans-serif;
+  --body:'Barlow',system-ui,-apple-system,'Segoe UI',sans-serif;
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    --bg:#0D131F; --surface:#172030; --field:#0D131F; --ink:#EDF0F6; --muted:#9AA5BA; --line:#2A3548;
+    --accent:#F0553B; --danger:#FF8F82; color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0D131F; --surface:#172030; --field:#0D131F; --ink:#EDF0F6; --muted:#9AA5BA; --line:#2A3548;
+  --accent:#F0553B; --danger:#FF8F82; color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 17px/1.4 var(--body);-webkit-text-size-adjust:100%;touch-action:manipulation}
+[hidden]{display:none!important}
+button,input,textarea{font:inherit;color:inherit}
+button{cursor:pointer;-webkit-tap-highlight-color:transparent}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.app{max-width:560px;margin:0 auto;padding:max(18px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) calc(28px + env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
+h1{font:700 40px/1 var(--display);letter-spacing:.01em;text-transform:uppercase;margin:6px 0 16px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:48px;padding:0 20px;border-radius:12px;border:1px solid var(--line);background:var(--surface);font-weight:600;font-size:17px}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn.ghost{background:transparent}
+.btn.danger{color:var(--danger);border-color:var(--danger);background:transparent}
+.btn.small{min-height:40px;padding:0 14px;font-size:15px}
+.btn.wide{width:100%}
+.btn[disabled]{opacity:.4;cursor:default}
+.warn{margin:0 0 16px;padding:12px 14px;border-radius:12px;border:1px solid var(--danger);color:var(--danger);font-size:15px}
+</style>
+
+<main class="app">
+  <div id="saveWarn" class="warn" role="status" hidden>This browser is not letting the page save. Routines will be lost when you close it. Use Backup and restore at the bottom to keep a copy.</div>
+
+  <section id="v-home" class="view">
+    <style>
+      .cards{list-style:none;margin:0 0 16px;padding:0;display:grid;gap:12px}
+      .card{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:16px;display:grid;gap:6px}
+      .card h2{font:700 28px/1.05 var(--display);letter-spacing:.01em;text-transform:uppercase;margin:0;overflow-wrap:anywhere}
+      .card .meta{margin:0 0 8px;color:var(--muted);font-size:15px;font-variant-numeric:tabular-nums}
+      .card .row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+      .empty{color:var(--muted);padding:20px 4px}
+      .backup{margin-top:28px;border-top:1px solid var(--line);padding-top:14px}
+      .backup summary{font-weight:600;cursor:pointer;min-height:36px;display:flex;align-items:center}
+      .backup p{color:var(--muted);font-size:15px;margin:8px 0}
+      .backup textarea{width:100%;min-height:120px;border-radius:12px;border:1px solid var(--line);background:var(--field);padding:10px;font:13px/1.4 ui-monospace,Menlo,monospace;resize:vertical}
+      .backup .row{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+      #backupMsg{min-height:22px;margin:8px 0 0;font-size:15px}
+    </style>
+    <h1>Routines</h1>
+    <ul id="routineList" class="cards"></ul>
+    <button id="newRoutine" class="btn primary wide" type="button">New routine</button>
+    <details class="backup">
+      <summary>Backup and restore</summary>
+      <p>Routines are saved in this browser on this device. To keep a copy or move them to another device, press Make backup, copy the text, and keep it somewhere safe. To bring routines back, paste the text and press Add from text.</p>
+      <label for="backupText" class="sr" style="position:absolute;left:-9999px">Backup text</label>
+      <textarea id="backupText" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
+      <div class="row">
+        <button id="makeBackup" class="btn small" type="button">Make backup</button>
+        <button id="copyBackup" class="btn small" type="button">Copy</button>
+        <button id="restoreBackup" class="btn small" type="button">Add from text</button>
+      </div>
+      <p id="backupMsg" role="status"></p>
+    </details>
+  </section>
+
+  <section id="v-edit" class="view" hidden>
+    <style>
+      .back{margin:0 0 4px -6px;min-height:44px;padding:0 10px;border:0;background:transparent;color:var(--accent);font-weight:600;font-size:17px;display:inline-flex;align-items:center}
+      .note{color:var(--muted);font-size:15px;margin:0 0 16px}
+      .fld{display:grid;gap:6px;min-width:0}
+      .fld>label,.field>label{font-size:14px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
+      .txt{width:100%;min-height:48px;border-radius:12px;border:1px solid var(--line);background:var(--surface);padding:0 14px;font-size:17px}
+      .pair{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+      .field{display:grid;gap:6px;min-width:0;align-content:start}
+      .stepper{display:grid;grid-template-columns:46px minmax(0,1fr) 46px;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--surface)}
+      .stepper button{border:0;background:var(--field);font:600 26px/1 var(--body);min-height:48px;color:var(--ink)}
+      .stepper input{width:100%;min-width:0;border:0;border-left:1px solid var(--line);border-right:1px solid var(--line);background:var(--surface);text-align:center;font:700 26px/1 var(--display);height:48px;padding:0;-moz-appearance:textfield;appearance:textfield}
+      .stepper input::-webkit-outer-spin-button,.stepper input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
+      .hint{min-height:18px;font-size:14px;color:var(--muted);font-variant-numeric:tabular-nums}
+      .sets{list-style:none;margin:20px 0 12px;padding:0;display:grid;gap:12px}
+      .set{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:14px;display:grid;gap:12px}
+      .set-head{display:flex;justify-content:space-between;align-items:center;gap:8px}
+      .set-head h3{font:700 22px/1 var(--display);letter-spacing:.02em;text-transform:uppercase;margin:0}
+      .set-acts{display:flex;gap:8px}
+      .set .work-lbl{color:var(--work)}
+      .set .rest-lbl{color:var(--rest)}
+      .bar-bottom{position:sticky;bottom:0;margin:20px -16px 0;padding:12px 16px calc(12px + env(safe-area-inset-bottom));background:var(--bg);border-top:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:12px}
+      .bar-bottom .tot{font-variant-numeric:tabular-nums;font-size:15px;color:var(--muted)}
+      .bar-bottom .tot strong{display:block;font:700 28px/1 var(--display);color:var(--ink)}
+      .more{display:grid;gap:10px;margin-top:20px}
+    </style>
+    <button id="backBtn" class="back" type="button">&lsaquo; Routines</button>
+    <h1>Edit routine</h1>
+    <p class="note">Changes save as you type.</p>
+    <div id="editBody" style="display:grid;gap:16px"></div>
+    <ol id="setList" class="sets"></ol>
+    <button id="addSet" class="btn wide" type="button">Add set</button>
+    <div class="more">
+      <button id="dupRoutine" class="btn ghost wide" type="button">Duplicate routine</button>
+      <button id="delRoutine" class="btn danger wide" type="button">Delete routine</button>
+    </div>
+    <div class="bar-bottom">
+      <div class="tot"><strong id="editTotal">0:00</strong><span id="editCount"></span></div>
+      <button id="editStart" class="btn primary" type="button">Start routine</button>
+    </div>
+  </section>
+</main>
+
+<section id="v-run" class="view run" data-phase="ready" hidden>
+  <style>
+    .run{position:fixed;inset:0;z-index:10;display:flex;flex-direction:column;color:#fff;background:var(--ready);padding:max(14px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));transition:background-color .25s}
+    .run[data-phase="work"]{background:var(--work)}
+    .run[data-phase="rest"]{background:var(--rest)}
+    .run[data-phase="ready"]{background:var(--ready)}
+    .run[data-phase="done"]{background:var(--done)}
+    .run-top{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+    .run-top .btn{background:rgba(0,0,0,.25);border-color:rgba(255,255,255,.35);color:#fff}
+    .run-info{text-align:right;font-size:15px;line-height:1.35;font-variant-numeric:tabular-nums;min-width:0}
+    .run-info b{display:block;font:700 22px/1.1 var(--display);text-transform:uppercase;letter-spacing:.02em;overflow-wrap:anywhere}
+    .run-main{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:6px;min-height:0}
+    .phase{margin:0;font:700 clamp(32px,9vw,56px)/1 var(--display);letter-spacing:.12em;text-transform:uppercase}
+    .time{margin:0;font:700 min(40vw,30vh)/.95 var(--display);font-variant-numeric:tabular-nums;letter-spacing:.01em}
+    .time.done{font-size:min(30vw,20vh)}
+    .exname{margin:0;font:600 clamp(22px,6vw,32px)/1.2 var(--body);min-height:1.2em;overflow-wrap:anywhere;max-width:100%}
+    .bar{width:100%;max-width:420px;height:10px;border-radius:5px;background:rgba(255,255,255,.28);overflow:hidden;margin-top:14px}
+    .bar i{display:block;height:100%;width:0;background:#fff}
+    .next{margin:10px 0 0;font-size:18px;opacity:.92;min-height:1.4em}
+    .run-ctrl{display:grid;grid-template-columns:1fr 1.6fr 1fr;gap:10px}
+    .run-ctrl.two{grid-template-columns:1fr 1fr}
+    .run-ctrl .btn{min-height:64px;font-size:19px;background:rgba(0,0,0,.25);border-color:rgba(255,255,255,.35);color:#fff}
+    .run-ctrl .btn.main{background:#fff;color:#12192B;border-color:#fff}
+  </style>
+  <div class="run-top">
+    <button id="endBtn" class="btn small" type="button">End</button>
+    <div class="run-info"><b id="runRoutine"></b><span id="runProgress"></span><br><span id="runLeft"></span></div>
+  </div>
+  <div class="run-main">
+    <p id="runPhase" class="phase" aria-live="polite">Get ready</p>
+    <p id="runTime" class="time">0:05</p>
+    <p id="runName" class="exname"></p>
+    <div class="bar" aria-hidden="true"><i id="runBar"></i></div>
+    <p id="runNext" class="next"></p>
+  </div>
+  <div id="ctrlRun" class="run-ctrl">
+    <button id="prevBtn" class="btn" type="button">Back</button>
+    <button id="pauseBtn" class="btn main" type="button">Pause</button>
+    <button id="nextBtn" class="btn" type="button">Skip</button>
+  </div>
+  <div id="ctrlDone" class="run-ctrl two" hidden>
+    <button id="doneHome" class="btn" type="button">Routines</button>
+    <button id="doneAgain" class="btn main" type="button">Run again</button>
+  </div>
+</section>
+
+<script>
+(function(){
+'use strict';
+
+/* ---------- helpers ---------- */
+var $ = function(s){ return document.querySelector(s); };
+function h(tag, props){
+  var e = document.createElement(tag);
+  props = props || {};
+  Object.keys(props).forEach(function(k){
+    var v = props[k];
+    if (v === false || v == null) return;
+    if (k === 'class') e.className = v;
+    else if (k === 'text') e.textContent = v;
+    else if (k.indexOf('on') === 0) e.addEventListener(k.slice(2), v);
+    else if (v === true) e.setAttribute(k, '');
+    else e.setAttribute(k, v);
+  });
+  for (var i = 2; i < arguments.length; i++) {
+    var c = arguments[i];
+    if (c == null || c === false) continue;
+    e.append(c);
+  }
+  return e;
+}
+function clamp(n, lo, hi){ return Math.min(hi, Math.max(lo, n)); }
+function toInt(v, d){ var n = parseInt(v, 10); return isNaN(n) ? d : n; }
+function newId(){ return Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
+function fmt(sec){
+  sec = Math.max(0, Math.round(sec));
+  var m = Math.floor(sec / 60), s = sec % 60;
+  return m + ':' + (s < 10 ? '0' : '') + s;
+}
+
+/* ---------- data ---------- */
+var KEY = 'intervalTimer.v1';
+var store = { routines: [] };
+var canSave = true;
+
+function cleanRoutine(r){
+  if (!r || typeof r !== 'object' || !Array.isArray(r.sets)) return null;
+  var sets = r.sets.map(function(s){
+    s = s || {};
+    return {
+      name: String(s.name || '').slice(0, 60),
+      work: clamp(toInt(s.work, 60), 1, 3599),
+      rest: clamp(toInt(s.rest, 10), 0, 3599)
+    };
+  });
+  if (!sets.length) return null;
+  return {
+    id: String(r.id || newId()),
+    name: String(r.name || '').slice(0, 60),
+    ready: clamp(toInt(r.ready, 5), 0, 60),
+    rounds: clamp(toInt(r.rounds, 1), 1, 50),
+    sets: sets
+  };
+}
+function seedRoutine(){
+  var sets = [];
+  for (var i = 0; i < 8; i++) sets.push({ name: '', work: 60, rest: 10 });
+  return { id: newId(), name: '60 on, 10 off', ready: 5, rounds: 1, sets: sets };
+}
+function load(){
+  var raw = null;
+  try { raw = localStorage.getItem(KEY); } catch (e) { canSave = false; }
+  if (raw) {
+    try {
+      var d = JSON.parse(raw);
+      if (d && Array.isArray(d.routines)) {
+        store.routines = d.routines.map(cleanRoutine).filter(Boolean);
+        return;
+      }
+    } catch (e) {
+      try { localStorage.setItem(KEY + '.damaged', raw); } catch (e2) {}
+    }
+  }
+  store.routines = [seedRoutine()];
+  if (canSave) save();
+}
+function save(){
+  try { localStorage.setItem(KEY, JSON.stringify({ version: 1, routines: store.routines })); canSave = true; }
+  catch (e) { canSave = false; }
+  $('#saveWarn').hidden = canSave;
+}
+function dispName(r){ return r.name.trim() || 'Untitled routine'; }
+function totalSec(r){
+  var per = 0;
+  r.sets.forEach(function(s){ per += s.work + s.rest; });
+  return Math.max(0, per * r.rounds - r.sets[r.sets.length - 1].rest);
+}
+function summary(r){
+  var f = r.sets[0];
+  var same = r.sets.every(function(s){ return s.work === f.work && s.rest === f.rest; });
+  var a = r.sets.length + (r.sets.length === 1 ? ' set' : ' sets');
+  var b = same ? f.work + 's work / ' + f.rest + 's rest' : 'mixed times';
+  var c = r.rounds > 1 ? ' · ' + r.rounds + ' rounds' : '';
+  return a + ' · ' + b + c + ' · ' + fmt(totalSec(r)) + ' total';
+}
+
+/* ---------- navigation ---------- */
+function show(name){
+  Array.prototype.forEach.call(document.querySelectorAll('.view'), function(v){ v.hidden = (v.id !== 'v-' + name); });
+  document.querySelector('.app').hidden = (name === 'run');
+  window.scrollTo(0, 0);
+  if (name === 'home') renderHome();
+  if (name !== 'run') setThemeColor(null);
+}
+function setThemeColor(phase){
+  var m = document.querySelector('meta[name="theme-color"]');
+  var map = { work: '#D63A1F', rest: '#0B7F8C', ready: '#A8620A', done: '#2B7A4B' };
+  m.setAttribute('content', map[phase] || (matchMedia('(prefers-color-scheme: dark)').matches ? '#0D131F' : '#F2F4F8'));
+}
+
+/* ---------- home ---------- */
+function renderHome(){
+  var ul = $('#routineList');
+  ul.replaceChildren();
+  store.routines.forEach(function(r){
+    ul.append(h('li', { class: 'card' },
+      h('h2', { text: dispName(r) }),
+      h('p', { class: 'meta', text: summary(r) }),
+      h('div', { class: 'row' },
+        h('button', { class: 'btn primary', type: 'button', text: 'Start', 'aria-label': 'Start ' + dispName(r), onclick: function(){ startRun(r); } }),
+        h('button', { class: 'btn ghost', type: 'button', text: 'Edit', 'aria-label': 'Edit ' + dispName(r), onclick: function(){ openEdit(r.id); } })
+      )
+    ));
+  });
+  if (!store.routines.length) ul.append(h('li', { class: 'empty', text: 'No routines yet. Press New routine to make one.' }));
+}
+$('#newRoutine').addEventListener('click', function(){
+  var r = { id: newId(), name: '', ready: 5, rounds: 1, sets: [{ name: '', work: 60, rest: 10 }] };
+  store.routines.push(r); save(); openEdit(r.id, true);
+});
+
+/* backup */
+$('#makeBackup').addEventListener('click', function(){
+  var t = $('#backupText');
+  t.value = JSON.stringify({ version: 1, routines: store.routines }, null, 1);
+  t.focus(); t.select();
+  $('#backupMsg').textContent = 'Backup ready. Press Copy, then keep the text somewhere safe.';
+});
+$('#copyBackup').addEventListener('click', function(){
+  var t = $('#backupText');
+  if (!t.value) { $('#backupMsg').textContent = 'Press Make backup first.'; return; }
+  t.focus(); t.select();
+  var done = function(ok){ $('#backupMsg').textContent = ok ? 'Copied.' : 'Copy was blocked. The text is selected, so use Copy from the iPhone menu.'; };
+  try { navigator.clipboard.writeText(t.value).then(function(){ done(true); }, function(){ done(false); }); }
+  catch (e) { done(false); }
+});
+$('#restoreBackup').addEventListener('click', function(){
+  var msg = $('#backupMsg');
+  try {
+    var d = JSON.parse($('#backupText').value);
+    var list = Array.isArray(d) ? d : d.routines;
+    var added = 0;
+    (list || []).forEach(function(x){
+      var r = cleanRoutine(x);
+      if (!r) return;
+      if (store.routines.some(function(o){ return o.id === r.id; })) r.id = newId();
+      store.routines.push(r); added++;
+    });
+    if (!added) { msg.textContent = 'No routines found in that text.'; return; }
+    save(); renderHome();
+    msg.textContent = 'Added ' + added + (added === 1 ? ' routine.' : ' routines.');
+  } catch (e) { msg.textContent = 'That text is not a backup. Paste the full text and try again.'; }
+});
+
+/* ---------- editor ---------- */
+var editing = null, uid = 0;
+
+function stepper(o){
+  var id = 'f' + (++uid), value = o.value;
+  var input = h('input', { id: id, type: 'number', inputmode: 'numeric', pattern: '[0-9]*', min: o.min, max: o.max, value: value });
+  var hint = h('span', { class: 'hint' });
+  function paint(){ hint.textContent = (o.unit === 'sec' && value >= 60) ? '= ' + fmt(value) : (o.unit === 'sec' ? 'seconds' : ''); }
+  function setTo(v){
+    value = clamp(Math.round(v), o.min, o.max);
+    input.value = value; paint(); o.onChange(value);
+  }
+  input.addEventListener('input', function(){
+    var n = parseInt(input.value, 10);
+    if (isNaN(n)) return;
+    value = clamp(n, o.min, o.max); paint(); o.onChange(value);
+  });
+  input.addEventListener('blur', function(){
+    var n = parseInt(input.value, 10);
+    input.value = isNaN(n) ? value : clamp(n, o.min, o.max);
+  });
+  input.addEventListener('focus', function(){ try { input.select(); } catch (e) {} });
+  paint();
+  return h('div', { class: 'field' },
+    h('label', { for: id, text: o.label, class: o.labelClass }),
+    h('div', { class: 'stepper' },
+      h('button', { type: 'button', text: '−', 'aria-label': 'Less ' + o.label, onclick: function(){ setTo(value - o.step); } }),
+      input,
+      h('button', { type: 'button', text: '+', 'aria-label': 'More ' + o.label, onclick: function(){ setTo(value + o.step); } })
+    ),
+    hint
+  );
+}
+
+function updateTotals(){
+  $('#editTotal').textContent = fmt(totalSec(editing));
+  var n = editing.sets.length;
+  $('#editCount').textContent = n + (n === 1 ? ' set' : ' sets') + (editing.rounds > 1 ? ' × ' + editing.rounds + ' rounds' : '') + ' · total time';
+}
+
+function renderSets(){
+  var ol = $('#setList');
+  ol.replaceChildren();
+  editing.sets.forEach(function(s, i){
+    var only = editing.sets.length === 1;
+    var nameId = 'n' + (++uid);
+    ol.append(h('li', { class: 'set' },
+      h('div', { class: 'set-head' },
+        h('h3', { text: 'Set ' + (i + 1) }),
+        h('div', { class: 'set-acts' },
+          h('button', { class: 'btn small ghost', type: 'button', text: 'Copy', 'aria-label': 'Copy set ' + (i + 1), onclick: function(){
+            editing.sets.splice(i + 1, 0, { name: s.name, work: s.work, rest: s.rest }); save(); renderSets();
+          } }),
+          h('button', { class: 'btn small danger', type: 'button', text: 'Remove', disabled: only, 'aria-label': 'Remove set ' + (i + 1), onclick: function(){
+            editing.sets.splice(i, 1); save(); renderSets();
+          } })
+        )
+      ),
+      h('div', { class: 'fld' },
+        h('label', { for: nameId, text: 'Exercise (optional)' }),
+        h('input', { id: nameId, class: 'txt', type: 'text', maxlength: '60', placeholder: 'e.g. Squats', value: s.name, autocomplete: 'off', oninput: function(e){ s.name = e.target.value; save(); } })
+      ),
+      h('div', { class: 'pair' },
+        stepper({ label: 'Work', labelClass: 'work-lbl', value: s.work, min: 1, max: 3599, step: 5, unit: 'sec', onChange: function(v){ s.work = v; save(); updateTotals(); } }),
+        stepper({ label: 'Rest', labelClass: 'rest-lbl', value: s.rest, min: 0, max: 3599, step: 5, unit: 'sec', onChange: function(v){ s.rest = v; save(); updateTotals(); } })
+      )
+    ));
+  });
+  updateTotals();
+}
+
+function renderEdit(){
+  var body = $('#editBody');
+  body.replaceChildren();
+  var nameId = 'rn' + (++uid);
+  body.append(
+    h('div', { class: 'fld' },
+      h('label', { for: nameId, text: 'Routine name' }),
+      h('input', { id: nameId, class: 'txt', type: 'text', maxlength: '60', placeholder: 'e.g. Leg day circuit', value: editing.name, autocomplete: 'off', oninput: function(e){ editing.name = e.target.value; save(); } })
+    ),
+    h('div', { class: 'pair' },
+      stepper({ label: 'Get ready', value: editing.ready, min: 0, max: 60, step: 1, unit: 'sec', onChange: function(v){ editing.ready = v; save(); } }),
+      stepper({ label: 'Rounds', value: editing.rounds, min: 1, max: 50, step: 1, unit: '', onChange: function(v){ editing.rounds = v; save(); updateTotals(); } })
+    )
+  );
+  renderSets();
+}
+
+function openEdit(id, isNew){
+  editing = store.routines.filter(function(r){ return r.id === id; })[0];
+  if (!editing) return;
+  armDelete(false);
+  renderEdit();
+  show('edit');
+  if (isNew) { var n = document.querySelector('#editBody .txt'); if (n) n.focus(); }
+}
+$('#backBtn').addEventListener('click', function(){ save(); show('home'); });
+$('#addSet').addEventListener('click', function(){
+  var last = editing.sets[editing.sets.length - 1];
+  editing.sets.push({ name: '', work: last.work, rest: last.rest });
+  save(); renderSets();
+  var items = document.querySelectorAll('#setList .set');
+  items[items.length - 1].scrollIntoView({ block: 'center', behavior: 'smooth' });
+});
+$('#dupRoutine').addEventListener('click', function(){
+  var c = JSON.parse(JSON.stringify(editing));
+  c.id = newId(); c.name = (editing.name.trim() || 'Untitled routine') + ' copy';
+  var i = store.routines.indexOf(editing);
+  store.routines.splice(i + 1, 0, c); save(); openEdit(c.id);
+});
+var delTimer = null;
+function armDelete(on){
+  var b = $('#delRoutine');
+  clearTimeout(delTimer);
+  b.textContent = on ? 'Tap again to delete' : 'Delete routine';
+  if (on) delTimer = setTimeout(function(){ armDelete(false); }, 3000);
+}
+$('#delRoutine').addEventListener('click', function(){
+  if ($('#delRoutine').textContent === 'Delete routine') { armDelete(true); return; }
+  armDelete(false);
+  store.routines = store.routines.filter(function(r){ return r !== editing; });
+  editing = null; save(); show('home');
+});
+$('#editStart').addEventListener('click', function(){ save(); startRun(editing); });
+
+/* ---------- sound ---------- */
+var ac = null, silent = null;
+function silentWav(){
+  var n = 8000, buf = new Uint8Array(44 + n), dv = new DataView(buf.buffer);
+  function w(o, s){ for (var i = 0; i < s.length; i++) buf[o + i] = s.charCodeAt(i); }
+  w(0, 'RIFF'); dv.setUint32(4, 36 + n, true); w(8, 'WAVE'); w(12, 'fmt ');
+  dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true);
+  dv.setUint32(24, 8000, true); dv.setUint32(28, 8000, true); dv.setUint16(32, 1, true); dv.setUint16(34, 8, true);
+  w(36, 'data'); dv.setUint32(40, n, true); buf.fill(128, 44);
+  var bin = ''; for (var i = 0; i < buf.length; i++) bin += String.fromCharCode(buf[i]);
+  return 'data:audio/wav;base64,' + btoa(bin);
+}
+function initAudio(){
+  try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {}
+  try {
+    if (!ac) ac = new (window.AudioContext || window.webkitAudioContext)();
+    if (ac.state === 'suspended') ac.resume();
+  } catch (e) { ac = null; }
+  /* A silent looping clip makes iPhone treat the page as media playback, so beeps are heard even with the ringer switch on silent. */
+  try {
+    if (!silent) { silent = new Audio(silentWav()); silent.loop = true; silent.setAttribute('playsinline', ''); }
+    var p = silent.play(); if (p && p.catch) p.catch(function(){});
+  } catch (e) {}
+}
+function stopSilent(){ try { if (silent) silent.pause(); } catch (e) {} }
+function tone(freq, dur, when, vol){
+  if (!ac) return;
+  try {
+    var t = ac.currentTime + (when || 0), o = ac.createOscillator(), g = ac.createGain();
+    o.type = 'sine'; o.frequency.value = freq;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol || 0.7, t + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g); g.connect(ac.destination);
+    o.start(t); o.stop(t + dur + 0.03);
+  } catch (e) {}
+}
+function cue(kind){
+  if (kind === 'work') { tone(880, 0.16, 0, 0.8); tone(1175, 0.4, 0.2, 0.8); }
+  else if (kind === 'rest') { tone(520, 0.6, 0, 0.8); }
+  else if (kind === 'ready') { tone(660, 0.25, 0, 0.6); }
+  else if (kind === 'tick') { tone(740, 0.1, 0, 0.5); }
+  else if (kind === 'done') { tone(880, 0.2, 0, 0.8); tone(880, 0.2, 0.3, 0.8); tone(1320, 0.7, 0.6, 0.8); }
+}
+
+/* ---------- runner ---------- */
+var run = { routine: null, phases: [], i: 0, end: 0, left: 0, paused: false, finished: false, lastSec: null, timer: null, wake: null, suffix: [] };
+
+function buildPhases(r){
+  var p = [];
+  if (r.ready > 0) p.push({ type: 'ready', dur: r.ready });
+  for (var rd = 0; rd < r.rounds; rd++) {
+    for (var k = 0; k < r.sets.length; k++) {
+      var s = r.sets[k];
+      p.push({ type: 'work', dur: s.work, name: s.name.trim(), set: k, round: rd });
+      var last = (rd === r.rounds - 1 && k === r.sets.length - 1);
+      if (!last && s.rest > 0) p.push({ type: 'rest', dur: s.rest, set: k, round: rd });
+    }
+  }
+  return p;
+}
+function lockScreen(){
+  try { if ('wakeLock' in navigator) navigator.wakeLock.request('screen').then(function(l){ run.wake = l; }, function(){}); } catch (e) {}
+}
+function unlockScreen(){ try { if (run.wake) run.wake.release(); } catch (e) {} run.wake = null; }
+
+function startRun(r){
+  run.routine = r;
+  run.phases = buildPhases(r);
+  var acc = 0; run.suffix = [];
+  for (var i = run.phases.length - 1; i >= 0; i--) { run.suffix[i] = acc; acc += run.phases[i].dur; }
+  run.paused = false; run.finished = false;
+  $('#ctrlRun').hidden = false; $('#ctrlDone').hidden = true;
+  $('#runTime').classList.remove('done');
+  initAudio(); lockScreen();
+  clearInterval(run.timer);
+  enter(0, Date.now());
+  show('run');
+  cue(run.phases[0].type);
+  labels(); paint(remaining());
+  run.timer = setInterval(tick, 100);
+}
+function enter(i, startAt){ run.i = i; run.end = startAt + run.phases[i].dur * 1000; run.lastSec = null; }
+function remaining(){ return run.paused ? run.left : Math.max(0, run.end - Date.now()); }
+
+function labels(){
+  var p = run.phases[run.i], r = run.routine, el = $('#v-run');
+  var names = { work: 'Work', rest: 'Rest', ready: 'Get ready' };
+  el.setAttribute('data-phase', p.type);
+  setThemeColor(p.type);
+  $('#runPhase').textContent = names[p.type] + (run.paused ? ' (paused)' : '');
+  $('#runRoutine').textContent = dispName(r);
+  var setIdx = p.type === 'ready' ? 0 : p.set, round = p.type === 'ready' ? 0 : p.round;
+  var prog = 'Set ' + (setIdx + 1) + ' of ' + r.sets.length;
+  if (r.rounds > 1) prog = 'Round ' + (round + 1) + ' of ' + r.rounds + ' · ' + prog;
+  $('#runProgress').textContent = prog;
+  var exName = '';
+  if (p.type === 'work') exName = p.name;
+  else if (p.type === 'ready') exName = r.sets[0].name.trim();
+  $('#runName').textContent = exName;
+  var nx = run.phases[run.i + 1];
+  var nxt = '';
+  if (nx) nxt = 'Next: ' + (nx.type === 'rest' ? 'Rest' : (nx.name || 'Set ' + (nx.set + 1))) + ' · ' + nx.dur + 's';
+  else if (p.type === 'work') nxt = 'Last interval';
+  $('#runNext').textContent = nxt;
+  $('#pauseBtn').textContent = run.paused ? 'Resume' : 'Pause';
+}
+function paint(remMs){
+  var p = run.phases[run.i];
+  var sec = Math.ceil(remMs / 1000);
+  $('#runTime').textContent = fmt(sec);
+  $('#runBar').style.width = (100 * (1 - remMs / (p.dur * 1000))).toFixed(1) + '%';
+  $('#runLeft').textContent = 'Left ' + fmt(Math.ceil(remMs / 1000) + run.suffix[run.i]);
+}
+function tick(){
+  if (run.paused || run.finished) return;
+  var now = Date.now(), moved = false, guard = 0;
+  while (now >= run.end && guard++ < 500) {
+    if (run.i >= run.phases.length - 1) { finish(); return; }
+    enter(run.i + 1, run.end); moved = true;
+  }
+  if (moved) { cue(run.phases[run.i].type); labels(); }
+  var rem = Math.max(0, run.end - now), sec = Math.ceil(rem / 1000), p = run.phases[run.i];
+  if (!moved && sec >= 1 && sec <= 3 && sec < p.dur && run.lastSec !== sec) { run.lastSec = sec; cue('tick'); }
+  paint(rem);
+}
+function jump(i){
+  if (i >= run.phases.length) { finish(); return; }
+  if (i < 0) i = 0;
+  enter(i, Date.now());
+  if (run.paused) run.left = run.phases[i].dur * 1000;
+  cue(run.phases[i].type); labels(); paint(remaining());
+}
+function finish(){
+  run.finished = true; clearInterval(run.timer);
+  var el = $('#v-run');
+  el.setAttribute('data-phase', 'done'); setThemeColor('done');
+  $('#runPhase').textContent = 'Done';
+  $('#runTime').textContent = fmt(totalSec(run.routine));
+  $('#runTime').classList.add('done');
+  $('#runName').textContent = 'Workout time';
+  $('#runNext').textContent = dispName(run.routine);
+  $('#runBar').style.width = '100%';
+  $('#runLeft').textContent = '';
+  $('#runProgress').textContent = '';
+  $('#ctrlRun').hidden = true; $('#ctrlDone').hidden = false;
+  cue('done'); unlockScreen();
+  setTimeout(stopSilent, 2500);
+}
+function stopRun(){
+  clearInterval(run.timer); run.finished = true; unlockScreen(); stopSilent();
+}
+
+$('#pauseBtn').addEventListener('click', function(){
+  if (run.finished) return;
+  if (run.paused) { run.end = Date.now() + run.left; run.paused = false; }
+  else { run.left = Math.max(0, run.end - Date.now()); run.paused = true; }
+  labels(); paint(remaining());
+});
+$('#nextBtn').addEventListener('click', function(){ if (!run.finished) jump(run.i + 1); });
+$('#prevBtn').addEventListener('click', function(){
+  if (run.finished) return;
+  var p = run.phases[run.i], elapsed = p.dur * 1000 - remaining();
+  jump(elapsed > 2000 || run.i === 0 ? run.i : run.i - 1);
+});
+var endTimer = null;
+$('#endBtn').addEventListener('click', function(){
+  var b = $('#endBtn');
+  if (run.finished || b.getAttribute('data-armed')) {
+    clearTimeout(endTimer); b.removeAttribute('data-armed'); b.textContent = 'End';
+    stopRun(); show('home'); return;
+  }
+  b.setAttribute('data-armed', '1'); b.textContent = 'Tap again to end';
+  endTimer = setTimeout(function(){ b.removeAttribute('data-armed'); b.textContent = 'End'; }, 2500);
+});
+$('#doneHome').addEventListener('click', function(){ stopRun(); show('home'); });
+$('#doneAgain').addEventListener('click', function(){ startRun(run.routine); });
+document.addEventListener('visibilitychange', function(){
+  if (document.visibilityState === 'visible' && !$('#v-run').hidden && !run.finished) {
+    lockScreen();
+    try { if (ac && ac.state === 'suspended') ac.resume(); } catch (e) {}
+    tick();
+  }
+});
+
+/* ---------- start ---------- */
+load();
+$('#saveWarn').hidden = canSave;
+show('home');
+
+/* test hook, harmless in normal use */
+window.__timer = { run: run, store: store, startRun: startRun, tick: tick };
+})();
+</script>
+</body>
+</html>
