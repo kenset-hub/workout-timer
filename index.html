@@ -68,6 +68,7 @@ h1{font:700 40px/1 var(--display);letter-spacing:.01em;text-transform:uppercase;
       .card .meta{margin:0 0 8px;color:var(--muted);font-size:15px;font-variant-numeric:tabular-nums}
       .card .row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
       .empty{color:var(--muted);padding:20px 4px}
+      .newrow{display:grid;grid-template-columns:1fr 1fr;gap:10px}
       .backup{margin-top:28px;border-top:1px solid var(--line);padding-top:14px}
       .backup summary{font-weight:600;cursor:pointer;min-height:36px;display:flex;align-items:center}
       .backup p{color:var(--muted);font-size:15px;margin:8px 0}
@@ -77,7 +78,7 @@ h1{font:700 40px/1 var(--display);letter-spacing:.01em;text-transform:uppercase;
     </style>
     <h1>Routines</h1>
     <ul id="routineList" class="cards"></ul>
-    <button id="newRoutine" class="btn primary wide" type="button">New routine</button>
+    <div class="newrow"><button id="quickRoutine" class="btn primary" type="button">Quick routine</button><button id="newRoutine" class="btn" type="button">Custom routine</button></div>
     <details class="backup">
       <summary>Backup and restore</summary>
       <p>Routines are saved in this browser on this device. To keep a copy or move them to another device, press Make backup, copy the text, and keep it somewhere safe. To bring routines back, paste the text and press Add from text.</p>
@@ -131,6 +132,18 @@ h1{font:700 40px/1 var(--display);letter-spacing:.01em;text-transform:uppercase;
     <div class="bar-bottom">
       <div class="tot"><strong id="editTotal">0:00</strong><span id="editCount"></span></div>
       <button id="editStart" class="btn primary" type="button">Start routine</button>
+    </div>
+  </section>
+
+  <section id="v-quick" class="view" hidden>
+    <button id="quickBack" class="back" type="button">&lsaquo; Routines</button>
+    <h1>Quick routine</h1>
+    <p class="note">Set the times and how many sets. No names needed: the sets are called Set 1, Set 2 and so on.</p>
+    <div id="quickBody" style="display:grid;gap:16px"></div>
+    <p id="quickTotal" class="note" style="margin:16px 0 0;font-variant-numeric:tabular-nums"></p>
+    <div class="more">
+      <button id="quickStart" class="btn primary wide" type="button">Save and start</button>
+      <button id="quickSave" class="btn ghost wide" type="button">Save routine</button>
     </div>
   </section>
 </main>
@@ -309,7 +322,7 @@ function renderHome(){
       )
     ));
   });
-  if (!store.routines.length) ul.append(h('li', { class: 'empty', text: 'No routines yet. Press New routine to make one.' }));
+  if (!store.routines.length) ul.append(h('li', { class: 'empty', text: 'No routines yet. Press Quick routine to make one.' }));
 }
 $('#newRoutine').addEventListener('click', function(){
   var r = { id: newId(), name: '', ready: 5, rounds: 1, sets: [{ name: '', work: 60, rest: 10 }] };
@@ -474,6 +487,48 @@ $('#delRoutine').addEventListener('click', function(){
 });
 $('#editStart').addEventListener('click', function(){ save(); startRun(editing); });
 
+/* ---------- quick routine ---------- */
+var quick = { work: 60, rest: 15, sets: 8, ready: 5, name: '' };
+function quickName(){ return quick.work + 's on / ' + quick.rest + 's off \u00d7 ' + quick.sets; }
+function quickTotals(){
+  var t = Math.max(0, quick.sets * (quick.work + quick.rest) - quick.rest);
+  $('#quickTotal').textContent = quick.sets + (quick.sets === 1 ? ' set' : ' sets') + ' \u00b7 ' + fmt(t) + ' total';
+}
+function renderQuick(){
+  var body = $('#quickBody');
+  body.replaceChildren();
+  var nameId = 'qn' + (++uid);
+  var nameInput = h('input', { id: nameId, class: 'txt', type: 'text', maxlength: '60', placeholder: quickName(), value: quick.name, autocomplete: 'off', oninput: function(e){ quick.name = e.target.value; } });
+  function changed(key){ return function(v){ quick[key] = v; nameInput.placeholder = quickName(); quickTotals(); }; }
+  body.append(
+    h('div', { class: 'pair' },
+      stepper({ label: 'Work', labelClass: 'work-lbl', value: quick.work, min: 1, max: 3599, step: 5, unit: 'sec', onChange: changed('work') }),
+      stepper({ label: 'Rest', labelClass: 'rest-lbl', value: quick.rest, min: 0, max: 3599, step: 5, unit: 'sec', onChange: changed('rest') })
+    ),
+    h('div', { class: 'pair' },
+      stepper({ label: 'Sets', value: quick.sets, min: 1, max: 99, step: 1, unit: '', onChange: changed('sets') }),
+      stepper({ label: 'Get ready', value: quick.ready, min: 0, max: 60, step: 1, unit: 'sec', onChange: changed('ready') })
+    ),
+    h('div', { class: 'fld' },
+      h('label', { for: nameId, text: 'Routine name (optional)' }),
+      nameInput
+    )
+  );
+  quickTotals();
+}
+function makeQuick(){
+  var sets = [];
+  for (var i = 0; i < quick.sets; i++) sets.push({ name: '', work: quick.work, rest: quick.rest });
+  var r = { id: newId(), name: quick.name.trim() || quickName(), ready: quick.ready, rounds: 1, sets: sets };
+  store.routines.push(r); save();
+  quick.name = '';
+  return r;
+}
+$('#quickRoutine').addEventListener('click', function(){ renderQuick(); show('quick'); });
+$('#quickBack').addEventListener('click', function(){ show('home'); });
+$('#quickStart').addEventListener('click', function(){ startRun(makeQuick()); });
+$('#quickSave').addEventListener('click', function(){ makeQuick(); show('home'); });
+
 /* ---------- sound ---------- */
 var ac = null, silent = null;
 function silentWav(){
@@ -571,8 +626,8 @@ function labels(){
   if (r.rounds > 1) prog = 'Round ' + (round + 1) + ' of ' + r.rounds + ' · ' + prog;
   $('#runProgress').textContent = prog;
   var exName = '';
-  if (p.type === 'work') exName = p.name;
-  else if (p.type === 'ready') exName = r.sets[0].name.trim();
+  if (p.type === 'work') exName = p.name || 'Set ' + (p.set + 1);
+  else if (p.type === 'ready') exName = r.sets[0].name.trim() || 'Set 1';
   $('#runName').textContent = exName;
   var nx = run.phases[run.i + 1];
   var nxt = '';
